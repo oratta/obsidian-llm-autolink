@@ -78,7 +78,9 @@ ${this.settings.additionalPrompt}
 Text to analyze:
 ${content}
 
-Return ONLY a valid JSON array of strings. Example: ["keyword1", "keyword2"]
+Return ONLY a valid JSON array of strings.
+IMPORTANT: The returned keywords must be EXACT substrings from the text. Do not modify capitalization, punctuation, or spelling.
+Example: ["keyword1", "keyword2"]
 `;
     return new Promise((resolve, reject) => {
       const command = this.settings.cliCommand;
@@ -132,12 +134,18 @@ var Linker = class {
   async linkKeywords(editor, keywords) {
     const content = editor.getValue();
     let newContent = content;
+    const existingFiles = await this.getExistingKeywords();
     const sortedKeywords = [...keywords].sort((a, b) => b.length - a.length);
     for (const keyword of sortedKeywords) {
+      const bestMatch = this.findBestMatch(keyword, existingFiles);
+      const linkText = bestMatch ? bestMatch : keyword;
+      const linkLabel = bestMatch && bestMatch !== keyword ? `|${keyword}` : "";
+      const replacement = `[[${linkText}${linkLabel}]]`;
       const escapedKeyword = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const regex = new RegExp(`(?<!\\[\\[|\\|)(?<!\\[)${escapedKeyword}(?!\\]\\])(?!\\])`, "g");
-      newContent = newContent.replace(regex, `[[${keyword}]]`);
-      if (this.settings.autoCreateNotes) {
+      const previousContent = newContent;
+      newContent = newContent.replace(regex, replacement);
+      if (this.settings.autoCreateNotes && !bestMatch && newContent !== previousContent) {
         await this.createNoteIfNotExists(keyword);
       }
     }
@@ -145,9 +153,55 @@ var Linker = class {
       editor.setValue(newContent);
     }
   }
+  async getExistingKeywords() {
+    const folderPath = this.settings.keywordsDirectory;
+    if (!await this.app.vault.adapter.exists(folderPath)) {
+      return [];
+    }
+    const files = this.app.vault.getFiles();
+    return files.filter((file) => file.path.startsWith(folderPath) && file.extension === "md").map((file) => file.basename);
+  }
+  findBestMatch(keyword, existingKeywords) {
+    let bestMatch = null;
+    let minDistance = Infinity;
+    const threshold = 0.4;
+    for (const existing of existingKeywords) {
+      const distance = this.levenshtein(keyword, existing);
+      const maxLen = Math.max(keyword.length, existing.length);
+      const normalizedDistance = distance / maxLen;
+      if (normalizedDistance < threshold && distance < minDistance) {
+        minDistance = distance;
+        bestMatch = existing;
+      }
+    }
+    return bestMatch;
+  }
+  levenshtein(a, b) {
+    const matrix = [];
+    for (let i = 0; i <= b.length; i++) {
+      matrix[i] = [i];
+    }
+    for (let j = 0; j <= a.length; j++) {
+      matrix[0][j] = j;
+    }
+    for (let i = 1; i <= b.length; i++) {
+      for (let j = 1; j <= a.length; j++) {
+        if (b.charAt(i - 1) == a.charAt(j - 1)) {
+          matrix[i][j] = matrix[i - 1][j - 1];
+        } else {
+          matrix[i][j] = Math.min(
+            matrix[i - 1][j - 1] + 1,
+            Math.min(matrix[i][j - 1] + 1, matrix[i - 1][j] + 1)
+          );
+        }
+      }
+    }
+    return matrix[b.length][a.length];
+  }
   async createNoteIfNotExists(keyword) {
     const folderPath = this.settings.keywordsDirectory;
-    const fileName = `${keyword}.md`;
+    const safeFilename = keyword.replace(/[\\/:*?"<>|]/g, "-");
+    const fileName = `${safeFilename}.md`;
     const filePath = (0, import_obsidian2.normalizePath)(`${folderPath}/${fileName}`);
     if (!await this.app.vault.adapter.exists(folderPath)) {
       await this.app.vault.createFolder(folderPath);

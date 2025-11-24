@@ -4,7 +4,7 @@
     "version": "0.1.0",
     "minAppVersion": "0.15.0",
     "description": "Auto-link keywords in notes using a CLI LLM tool.",
-    "author": "User",
-    "authorUrl": "https://github.com/user/obsidian-autolink-llm",
+    "author": "Oratta",
+    "authorUrl": "https://github.com/oratta/obsidian-autolink-llm",
     "isDesktopOnly": true
 }

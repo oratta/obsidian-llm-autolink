@@ -14,27 +14,32 @@ export class Linker {
         const content = editor.getValue();
         let newContent = content;
 
-        // Sort keywords by length (descending) to avoid partial matches interfering (e.g. "Obsidian" vs "Obsidian Plugin")
-        // This is a simple replacement strategy. For more complex cases, we might need a tokenizer.
+        // Get existing files in the keywords directory
+        const existingFiles = await this.getExistingKeywords();
+
+        // Sort keywords by length (descending) to avoid partial matches interfering
         const sortedKeywords = [...keywords].sort((a, b) => b.length - a.length);
 
         for (const keyword of sortedKeywords) {
-            // Regex to match keyword not already in brackets
-            // This is tricky with regex. A simple approach is to replace, then fix double brackets if any.
-            // Or use a negative lookbehind/lookahead if supported.
-            // For now, let's use a simple global replace that avoids existing links.
+            // Find best match in existing files
+            const bestMatch = this.findBestMatch(keyword, existingFiles);
+
+            const linkText = bestMatch ? bestMatch : keyword;
+            const linkLabel = bestMatch && bestMatch !== keyword ? `|${keyword}` : '';
+            const replacement = `[[${linkText}${linkLabel}]]`;
 
             // Escape regex special characters in keyword
             const escapedKeyword = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
             // Match keyword that is NOT preceded by [[ or [ and NOT followed by ]] or ]
-            // This is a basic approximation.
             const regex = new RegExp(`(?<!\\[\\[|\\|)(?<!\\[)${escapedKeyword}(?!\\]\\])(?!\\])`, 'g');
 
-            newContent = newContent.replace(regex, `[[${keyword}]]`);
+            const previousContent = newContent;
+            newContent = newContent.replace(regex, replacement);
 
-            // Create note if enabled
-            if (this.settings.autoCreateNotes) {
+            // Create note if enabled and it's a NEW keyword (no match found)
+            // AND if the keyword was actually found and replaced in the text
+            if (this.settings.autoCreateNotes && !bestMatch && newContent !== previousContent) {
                 await this.createNoteIfNotExists(keyword);
             }
         }
@@ -44,9 +49,68 @@ export class Linker {
         }
     }
 
+    async getExistingKeywords(): Promise<string[]> {
+        const folderPath = this.settings.keywordsDirectory;
+        if (!await this.app.vault.adapter.exists(folderPath)) {
+            return [];
+        }
+
+        const files = this.app.vault.getFiles();
+        return files
+            .filter(file => file.path.startsWith(folderPath) && file.extension === 'md')
+            .map(file => file.basename);
+    }
+
+    findBestMatch(keyword: string, existingKeywords: string[]): string | null {
+        let bestMatch = null;
+        let minDistance = Infinity;
+        const threshold = 0.4; // Allow 40% difference
+
+        for (const existing of existingKeywords) {
+            const distance = this.levenshtein(keyword, existing);
+            const maxLen = Math.max(keyword.length, existing.length);
+            const normalizedDistance = distance / maxLen;
+
+            if (normalizedDistance < threshold && distance < minDistance) {
+                minDistance = distance;
+                bestMatch = existing;
+            }
+        }
+
+        return bestMatch;
+    }
+
+    levenshtein(a: string, b: string): number {
+        const matrix = [];
+
+        for (let i = 0; i <= b.length; i++) {
+            matrix[i] = [i];
+        }
+
+        for (let j = 0; j <= a.length; j++) {
+            matrix[0][j] = j;
+        }
+
+        for (let i = 1; i <= b.length; i++) {
+            for (let j = 1; j <= a.length; j++) {
+                if (b.charAt(i - 1) == a.charAt(j - 1)) {
+                    matrix[i][j] = matrix[i - 1][j - 1];
+                } else {
+                    matrix[i][j] = Math.min(
+                        matrix[i - 1][j - 1] + 1,
+                        Math.min(matrix[i][j - 1] + 1, matrix[i - 1][j] + 1)
+                    );
+                }
+            }
+        }
+
+        return matrix[b.length][a.length];
+    }
     async createNoteIfNotExists(keyword: string) {
         const folderPath = this.settings.keywordsDirectory;
-        const fileName = `${keyword}.md`;
+        // Sanitize filename: replace / \ : * ? " < > | with -
+        const safeFilename = keyword.replace(/[\\/:*?"<>|]/g, '-');
+        const fileName = `${safeFilename}.md`;
         const filePath = normalizePath(`${folderPath}/${fileName}`);
 
         // Check if folder exists, create if not

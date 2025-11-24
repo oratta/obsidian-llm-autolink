@@ -15,7 +15,9 @@ ${this.settings.additionalPrompt}
 Text to analyze:
 ${content}
 
-Return ONLY a valid JSON array of strings. Example: ["keyword1", "keyword2"]
+Return ONLY a valid JSON array of strings.
+IMPORTANT: The returned keywords must be EXACT substrings from the text. Do not modify capitalization, punctuation, or spelling.
+Example: ["keyword1", "keyword2"]
 `;
 
         return new Promise((resolve, reject) => {

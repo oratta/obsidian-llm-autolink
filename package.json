@@ -14,8 +14,12 @@
     "llm",
     "autolink"
   ],
-  "author": "",
+  "author": "Oratta",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oratta/obsidian-autolink-llm.git"
+  },
   "devDependencies": {
     "@types/node": "^16.11.6",
     "@typescript-eslint/eslint-plugin": "5.29.0",
