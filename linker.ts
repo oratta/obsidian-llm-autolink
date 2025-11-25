@@ -14,6 +14,23 @@ export class Linker {
         const content = editor.getValue();
         let newContent = content;
 
+        // Mask code blocks and inline code
+        const placeholders: Map<string, string> = new Map();
+        let placeholderIndex = 0;
+
+        const mask = (text: string, regex: RegExp) => {
+            return text.replace(regex, (match) => {
+                const placeholder = `__AUTOLINK_PLACEHOLDER_${placeholderIndex++}__`;
+                placeholders.set(placeholder, match);
+                return placeholder;
+            });
+        };
+
+        // Mask code blocks (```...```)
+        newContent = mask(newContent, /```[\s\S]*?```/g);
+        // Mask inline code (`...`)
+        newContent = mask(newContent, /`[^`\n]+`/g);
+
         // Get existing files in the keywords directory
         const existingFiles = await this.getExistingKeywords();
 
@@ -43,6 +60,11 @@ export class Linker {
                 await this.createNoteIfNotExists(keyword);
             }
         }
+
+        // Unmask placeholders
+        placeholders.forEach((value, key) => {
+            newContent = newContent.replace(key, value);
+        });
 
         if (newContent !== content) {
             editor.setValue(newContent);

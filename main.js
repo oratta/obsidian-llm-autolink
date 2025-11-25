@@ -134,6 +134,17 @@ var Linker = class {
   async linkKeywords(editor, keywords) {
     const content = editor.getValue();
     let newContent = content;
+    const placeholders = /* @__PURE__ */ new Map();
+    let placeholderIndex = 0;
+    const mask = (text, regex) => {
+      return text.replace(regex, (match) => {
+        const placeholder = `__AUTOLINK_PLACEHOLDER_${placeholderIndex++}__`;
+        placeholders.set(placeholder, match);
+        return placeholder;
+      });
+    };
+    newContent = mask(newContent, /```[\s\S]*?```/g);
+    newContent = mask(newContent, /`[^`\n]+`/g);
     const existingFiles = await this.getExistingKeywords();
     const sortedKeywords = [...keywords].sort((a, b) => b.length - a.length);
     for (const keyword of sortedKeywords) {
@@ -149,6 +160,9 @@ var Linker = class {
         await this.createNoteIfNotExists(keyword);
       }
     }
+    placeholders.forEach((value, key) => {
+      newContent = newContent.replace(key, value);
+    });
     if (newContent !== content) {
       editor.setValue(newContent);
     }
